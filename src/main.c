@@ -121,6 +121,8 @@ static GravityMode g_gravityMode = GRAV_EARTH;
 static Vector2 g_lastDrawPos = { -1, -1 };
 static bool g_isDrawing = false;
 static float g_clearFlashTimer = 0.0f;
+static Vector2 g_activeInputPos = { -1, -1 };
+static bool g_hasActiveTouch = false;
 
 // --- Sound & Button Debouncing (Rate Limiting) ---
 typedef enum {
@@ -679,30 +681,53 @@ static void HandleTouchInput(void) {
     bool isPressed = false;
     bool isReleased = false;
 
-    int touchCount = GetTouchPointCount();
-    if (touchCount > 0) {
-        inputPos = GetTouchPosition(0);
+    // 1. Check Mouse / DRM Pointer Position
+    Vector2 mousePos = GetMousePosition();
+    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        inputPos = mousePos;
         isDown = true;
-        if (IsGestureDetected(GESTURE_TAP)) isPressed = true;
     }
 
-    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-        inputPos = GetMousePosition();
-        isDown = true;
+    // 2. Check Touchscreen Points
+    int touchCount = GetTouchPointCount();
+    if (touchCount > 0) {
+        Vector2 tp = GetTouchPosition(0);
+        if (tp.x >= 0 && tp.x <= (float)SCREEN_W && tp.y >= 0 && tp.y <= (float)SCREEN_H) {
+            inputPos = tp;
+            isDown = true;
+        }
     }
+
+    // Fallback: If mouse button just pressed
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        inputPos = GetMousePosition();
+        inputPos = mousePos;
+        isDown = true;
         isPressed = true;
     }
+
+    // 3. Reliable Hardware Edge Detection (Works on ALL touchscreens and mice)
+    static bool s_wasDownLast = false;
+    if (isDown && !s_wasDownLast) {
+        isPressed = true;
+    }
+    if (!isDown && s_wasDownLast) {
+        isReleased = true;
+    }
+    s_wasDownLast = isDown;
+
     if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
         isReleased = true;
     }
 
     if (isReleased) {
         g_buttonWasHeld = false;
+        g_hasActiveTouch = false;
     }
 
-    if (!isDown && !isReleased) {
+    if (isDown) {
+        g_activeInputPos = inputPos;
+        g_hasActiveTouch = true;
+    } else if (!isReleased) {
         g_isDrawing = false;
         g_lastDrawPos = (Vector2){ -1, -1 };
         return;
@@ -1091,6 +1116,12 @@ static void DrawGame(void) {
                     break;
             }
         }
+    }
+
+    // Visual touch indicator feedback ring (proves touchscreen contact in real-time)
+    if (g_hasActiveTouch && g_activeInputPos.x >= 0 && g_activeInputPos.y >= 0) {
+        DrawCircleLines((int)g_activeInputPos.x, (int)g_activeInputPos.y, 24.0f, (Color){ 255, 255, 255, 180 });
+        DrawCircle((int)g_activeInputPos.x, (int)g_activeInputPos.y, 6.0f, (Color){ 255, 220, 60, 240 });
     }
 
     EndDrawing();

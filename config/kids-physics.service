@@ -7,6 +7,7 @@ Conflicts=getty@tty1.service
 Type=simple
 User=pi
 Group=pi
+SupplementaryGroups=input video render audio
 WorkingDirectory=/home/pi/kidscience
 ExecStart=/home/pi/kidscience/kids_physics
 Restart=always

@@ -165,6 +165,7 @@ Conflicts=getty@tty1.service
 Type=simple
 User=$USER
 Group=$USER
+SupplementaryGroups=input video render audio
 WorkingDirectory=$APP_DIR
 ExecStart=$APP_DIR/kids_physics
 Restart=always
