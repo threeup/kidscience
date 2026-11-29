@@ -102,6 +102,40 @@ static Vector2 g_lastDrawPos = { -1, -1 };
 static bool g_isDrawing = false;
 static float g_clearFlashTimer = 0.0f;
 
+// --- Sound & Button Debouncing (Rate Limiting) ---
+typedef enum {
+    SND_BOUNCE = 0,
+    SND_THUD,
+    SND_CHIME,
+    SND_BUMPER,
+    SND_POP,
+    SND_PORTAL,
+    SND_CLICK,
+    SND_TYPE_COUNT
+} SoundType;
+
+static float g_soundCooldowns[SND_TYPE_COUNT] = { 0 };
+static const float g_soundMinIntervals[SND_TYPE_COUNT] = {
+    0.065f, // SND_BOUNCE: prevents rapid machine-gun sound when balls roll or cluster
+    0.120f, // SND_THUD: heavy impact cooldown
+    0.150f, // SND_CHIME
+    0.080f, // SND_BUMPER
+    0.050f, // SND_POP
+    0.160f, // SND_PORTAL: prevents overlapping whoosh distortion
+    0.100f  // SND_CLICK
+};
+
+static void PlaySoundDebounced(Sound sound, SoundType type) {
+    if (g_soundCooldowns[type] <= 0.0f) {
+        PlaySound(sound);
+        g_soundCooldowns[type] = g_soundMinIntervals[type];
+    }
+}
+
+// Button Debounce & Hold Latch
+static float g_buttonCooldown = 0.0f;
+static bool g_buttonWasHeld = false;
+
 // --- Helper Functions ---
 static float FloatRand(float min, float max) {
     return min + (float)rand() / ((float)RAND_MAX / (max - min));
@@ -181,7 +215,7 @@ static void SpawnBall(Vector2 pos, Vector2 vel, BallType type) {
             break;
     }
 
-    PlaySound(g_sounds.bounce);
+    PlaySoundDebounced(g_sounds.bounce, SND_BOUNCE);
     BurstConfetti(pos, 8);
 }
 
@@ -210,7 +244,7 @@ static void PlaceBumper(Vector2 pos) {
             g_bumpers[i].flashTimer = 0.0f;
             g_bumpers[i].color = (Color){ 255, 105, 180, 255 }; // Pink star bumper
             g_bumpers[i].active = true;
-            PlaySound(g_sounds.bumper);
+            PlaySoundDebounced(g_sounds.bumper, SND_BUMPER);
             BurstConfetti(pos, 15);
             return;
         }
@@ -225,7 +259,7 @@ static void PlaceVortex(Vector2 pos) {
             g_vortices[i].spinAngle = 0.0f;
             g_vortices[i].color = (Color){ 140, 80, 255, 255 }; // Violet portal
             g_vortices[i].active = true;
-            PlaySound(g_sounds.portal);
+            PlaySoundDebounced(g_sounds.portal, SND_PORTAL);
             BurstConfetti(pos, 20);
             return;
         }
@@ -238,12 +272,26 @@ static void ClearCanvas(void) {
     for (int i = 0; i < MAX_VORTICES; i++) g_vortices[i].active = false;
     g_lineCount = 0;
     g_clearFlashTimer = 0.35f;
-    PlaySound(g_sounds.pop);
+    PlaySoundDebounced(g_sounds.pop, SND_POP);
     BurstConfetti((Vector2){ SCREEN_W / 2.0f, SCREEN_H / 2.0f }, 60);
 }
 
 // --- Physics Update ---
 static void UpdatePhysics(float dt) {
+    // Update Sound Debounce Cooldown Timers
+    for (int s = 0; s < SND_TYPE_COUNT; s++) {
+        if (g_soundCooldowns[s] > 0.0f) {
+            g_soundCooldowns[s] -= dt;
+            if (g_soundCooldowns[s] < 0.0f) g_soundCooldowns[s] = 0.0f;
+        }
+    }
+
+    // Update Button Debounce Cooldown
+    if (g_buttonCooldown > 0.0f) {
+        g_buttonCooldown -= dt;
+        if (g_buttonCooldown < 0.0f) g_buttonCooldown = 0.0f;
+    }
+
     // Determine gravity vector
     Vector2 gravity = { 0.0f, 0.0f };
     switch (g_gravityMode) {
@@ -305,7 +353,7 @@ static void UpdatePhysics(float dt) {
                 if (dist < 18.0f) {
                     float launchAngle = FloatRand(0, 2.0f * PI);
                     b->vel = (Vector2){ cosf(launchAngle) * 550.0f, sinf(launchAngle) * 550.0f };
-                    PlaySound(g_sounds.portal);
+                    PlaySoundDebounced(g_sounds.portal, SND_PORTAL);
                     BurstConfetti(g_vortices[v].pos, 12);
                 }
             }
@@ -336,25 +384,25 @@ static void UpdatePhysics(float dt) {
         if (b->pos.x < leftLimit) {
             b->pos.x = leftLimit;
             b->vel.x = -b->vel.x * b->restitution;
-            if (fabsf(b->vel.x) > 40.0f) PlaySound(g_sounds.bounce);
+            if (fabsf(b->vel.x) > 40.0f) PlaySoundDebounced(g_sounds.bounce, SND_BOUNCE);
         } else if (b->pos.x > rightLimit) {
             b->pos.x = rightLimit;
             b->vel.x = -b->vel.x * b->restitution;
-            if (fabsf(b->vel.x) > 40.0f) PlaySound(g_sounds.bounce);
+            if (fabsf(b->vel.x) > 40.0f) PlaySoundDebounced(g_sounds.bounce, SND_BOUNCE);
         }
 
         if (b->pos.y < topLimit) {
             b->pos.y = topLimit;
             b->vel.y = -b->vel.y * b->restitution;
-            if (fabsf(b->vel.y) > 40.0f) PlaySound(g_sounds.bounce);
+            if (fabsf(b->vel.y) > 40.0f) PlaySoundDebounced(g_sounds.bounce, SND_BOUNCE);
         } else if (b->pos.y > bottomLimit) {
             b->pos.y = bottomLimit;
             b->vel.y = -b->vel.y * b->restitution;
             // Floor friction
             b->vel.x *= 0.94f;
             if (fabsf(b->vel.y) > 50.0f) {
-                if (b->type == BALL_BOWLING) PlaySound(g_sounds.thud);
-                else PlaySound(g_sounds.bounce);
+                if (b->type == BALL_BOWLING) PlaySoundDebounced(g_sounds.thud, SND_THUD);
+                else PlaySoundDebounced(g_sounds.bounce, SND_BOUNCE);
             }
         }
 
@@ -375,7 +423,7 @@ static void UpdatePhysics(float dt) {
 
                 g_bumpers[j].currentRadius = g_bumpers[j].baseRadius * 1.35f;
                 g_bumpers[j].flashTimer = 0.25f;
-                PlaySound(g_sounds.bumper);
+                PlaySoundDebounced(g_sounds.bumper, SND_BUMPER);
                 BurstConfetti(g_bumpers[j].pos, 10);
             }
         }
@@ -410,7 +458,7 @@ static void UpdatePhysics(float dt) {
                     Vector2 vTangentVec = Vector2Subtract(b->vel, vNormalVec);
                     // Friction rolls down line, restitution bounces
                     b->vel = Vector2Subtract(Vector2Scale(vTangentVec, 0.97f), Vector2Scale(vNormalVec, b->restitution));
-                    if (fabsf(vNorm) > 60.0f) PlaySound(g_sounds.bounce);
+                    if (fabsf(vNorm) > 60.0f) PlaySoundDebounced(g_sounds.bounce, SND_BOUNCE);
                 }
             }
         }
@@ -451,7 +499,7 @@ static void UpdatePhysics(float dt) {
                     b2->vel = Vector2Subtract(b2->vel, Vector2Scale(impulse, 1.0f / b2->mass));
 
                     if (velAlongNormal > 70.0f) {
-                        PlaySound(g_sounds.bounce);
+                        PlaySoundDebounced(g_sounds.bounce, SND_BOUNCE);
                     }
                 }
             }
@@ -507,51 +555,59 @@ static void HandleTouchInput(void) {
         isReleased = true;
     }
 
+    if (isReleased) {
+        g_buttonWasHeld = false;
+    }
+
     if (!isDown && !isReleased) {
         g_isDrawing = false;
         g_lastDrawPos = (Vector2){ -1, -1 };
         return;
     }
 
-    // Check Top Bar Toolbar Buttons (Y < 60)
-    if (inputPos.y >= 0 && inputPos.y <= 60 && isPressed) {
-        PlaySound(g_sounds.click);
+    // Check Top Bar Toolbar Buttons (Y < 60) with Debounce & Latch
+    if (inputPos.y >= 0 && inputPos.y <= 60 && (isPressed || isDown)) {
+        if (g_buttonCooldown <= 0.0f && !g_buttonWasHeld) {
+            g_buttonCooldown = 0.28f; // 280ms debounce delay
+            g_buttonWasHeld = true;
+            PlaySoundDebounced(g_sounds.click, SND_CLICK);
 
-        // Layout 7 big kid-friendly buttons: X ranges
-        // [0: BALL] [1: DRAW] [2: BUMP] [3: VORTEX] [4: GRAV] [5: POP] [6: CLEAR]
-        float btnWidth = (float)SCREEN_W / 7.0f;
-        int btnIdx = (int)(inputPos.x / btnWidth);
+            // Layout 7 big kid-friendly buttons: X ranges
+            // [0: BALL] [1: DRAW] [2: BUMP] [3: VORTEX] [4: GRAV] [5: POP] [6: CLEAR]
+            float btnWidth = (float)SCREEN_W / 7.0f;
+            int btnIdx = (int)(inputPos.x / btnWidth);
 
-        switch (btnIdx) {
-            case 0: // Ball Tool
-                if (g_tool == TOOL_SPAWN_BALL) {
-                    // Cycle ball types!
-                    g_currentBallType = (g_currentBallType + 1) % BALL_TYPE_COUNT;
-                } else {
-                    g_tool = TOOL_SPAWN_BALL;
-                }
-                break;
-            case 1: // Draw Ramp
-                g_tool = TOOL_DRAW_RAMP;
-                break;
-            case 2: // Bumper
-                g_tool = TOOL_PLACE_BUMPER;
-                break;
-            case 3: // Vortex
-                g_tool = TOOL_PLACE_VORTEX;
-                break;
-            case 4: // Gravity Mode
-                g_gravityMode = (g_gravityMode + 1) % GRAV_COUNT;
-                PlaySound(g_sounds.portal);
-                break;
-            case 5: // Pop Mode
-                g_tool = TOOL_POP_BALL;
-                break;
-            case 6: // Clear Canvas
-                ClearCanvas();
-                break;
-            default:
-                break;
+            switch (btnIdx) {
+                case 0: // Ball Tool
+                    if (g_tool == TOOL_SPAWN_BALL) {
+                        // Cycle ball types!
+                        g_currentBallType = (g_currentBallType + 1) % BALL_TYPE_COUNT;
+                    } else {
+                        g_tool = TOOL_SPAWN_BALL;
+                    }
+                    break;
+                case 1: // Draw Ramp
+                    g_tool = TOOL_DRAW_RAMP;
+                    break;
+                case 2: // Bumper
+                    g_tool = TOOL_PLACE_BUMPER;
+                    break;
+                case 3: // Vortex
+                    g_tool = TOOL_PLACE_VORTEX;
+                    break;
+                case 4: // Gravity Mode
+                    g_gravityMode = (g_gravityMode + 1) % GRAV_COUNT;
+                    PlaySoundDebounced(g_sounds.portal, SND_PORTAL);
+                    break;
+                case 5: // Pop Mode
+                    g_tool = TOOL_POP_BALL;
+                    break;
+                case 6: // Clear Canvas
+                    ClearCanvas();
+                    break;
+                default:
+                    break;
+            }
         }
         return;
     }
@@ -601,7 +657,7 @@ static void HandleTouchInput(void) {
                         if (!g_balls[i].active) continue;
                         if (Vector2Distance(inputPos, g_balls[i].pos) <= g_balls[i].radius + 15.0f) {
                             BurstConfetti(g_balls[i].pos, 25);
-                            PlaySound(g_sounds.pop);
+                            PlaySoundDebounced(g_sounds.pop, SND_POP);
                             g_balls[i].active = false;
                             break;
                         }
