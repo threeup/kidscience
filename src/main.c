@@ -48,6 +48,36 @@ typedef enum {
     GRAV_COUNT
 } GravityMode;
 
+typedef enum {
+    WALL_COL_GOLD = 0,
+    WALL_COL_GREEN,
+    WALL_COL_CYAN,
+    WALL_COL_PURPLE,
+    WALL_COL_ORANGE,
+    WALL_COL_WHITE,
+    WALL_COL_COUNT
+} WallColor;
+
+static WallColor g_currentWallColor = WALL_COL_GOLD;
+
+static const Color g_wallColors[WALL_COL_COUNT] = {
+    { 255, 210, 30, 255 },  // Warm Gold Crayon
+    { 50, 255, 110, 255 },  // Neon Laser Green
+    { 30, 230, 255, 255 },  // Electric Cyan
+    { 225, 75, 255, 255 },  // Magic Purple / Magenta
+    { 255, 120, 40, 255 },  // Arcade Orange
+    { 245, 245, 255, 255 }   // Chalk White
+};
+
+static const char *g_wallColorNames[WALL_COL_COUNT] = {
+    "GOLD",
+    "GREEN",
+    "CYAN",
+    "PURPLE",
+    "ORANGE",
+    "WHITE"
+};
+
 typedef struct {
     Vector2 pos;
     Vector2 vel;
@@ -253,7 +283,7 @@ static void AddLineSegment(Vector2 a, Vector2 b) {
     g_lines[g_lineCount].a = a;
     g_lines[g_lineCount].b = b;
     g_lines[g_lineCount].thickness = 8.0f;
-    g_lines[g_lineCount].color = (g_gameMode == GAME_MODE_PINBALL) ? (Color){ 255, 120, 40, 255 } : (Color){ 255, 195, 30, 255 };
+    g_lines[g_lineCount].color = g_wallColors[g_currentWallColor];
     g_lines[g_lineCount].active = true;
     g_lineCount++;
 }
@@ -741,7 +771,13 @@ static void HandleTouchInput(void) {
                             g_tool = TOOL_SPAWN_BALL;
                         }
                         break;
-                    case 2: g_tool = TOOL_DRAW_RAMP; break;
+                    case 2:
+                        if (g_tool == TOOL_DRAW_RAMP) {
+                            g_currentWallColor = (g_currentWallColor + 1) % WALL_COL_COUNT;
+                        } else {
+                            g_tool = TOOL_DRAW_RAMP;
+                        }
+                        break;
                     case 3: g_tool = TOOL_PLACE_BUMPER; break;
                     case 4: g_tool = TOOL_PLACE_VORTEX; break;
                     case 5:
@@ -759,7 +795,13 @@ static void HandleTouchInput(void) {
                         g_currentBallType = BALL_PINBALL;
                         SpawnBall((Vector2){ 912, 530 }, (Vector2){ 0, FloatRand(-720.0f, -840.0f) }, BALL_PINBALL);
                         break;
-                    case 2: g_tool = TOOL_DRAW_RAMP; break;
+                    case 2:
+                        if (g_tool == TOOL_DRAW_RAMP) {
+                            g_currentWallColor = (g_currentWallColor + 1) % WALL_COL_COUNT;
+                        } else {
+                            g_tool = TOOL_DRAW_RAMP;
+                        }
+                        break;
                     case 3: g_tool = TOOL_PLACE_BUMPER; break;
                     case 4: g_tool = TOOL_PLACE_TRIANGLE; break;
                     case 5: g_tool = TOOL_POP_BALL; break;
@@ -884,10 +926,10 @@ static void DrawGame(void) {
         }
     }
 
-    // 2. Draw Line Ramps
+    // 2. Draw Line Ramps & Walls
     for (int i = 0; i < g_lineCount; i++) {
         if (!g_lines[i].active) continue;
-        Color glowCol = (g_gameMode == GAME_MODE_PINBALL) ? (Color){ 255, 100, 30, 80 } : (Color){ 255, 180, 20, 80 };
+        Color glowCol = { g_lines[i].color.r, g_lines[i].color.g, g_lines[i].color.b, 85 };
         DrawLineEx(g_lines[i].a, g_lines[i].b, g_lines[i].thickness + 4.0f, glowCol);
         DrawLineEx(g_lines[i].a, g_lines[i].b, g_lines[i].thickness, g_lines[i].color);
         DrawCircleV(g_lines[i].a, g_lines[i].thickness * 0.5f, g_lines[i].color);
@@ -1013,8 +1055,9 @@ static void DrawGame(void) {
                     DrawText(ballNames[g_currentBallType], (int)btnRect.x + 8, (int)btnRect.y + 26, 13, (Color){ 255, 255, 200, 255 });
                     break;
                 case 2:
-                    DrawText("DRAW", (int)btnRect.x + 8, (int)btnRect.y + 6, 17, WHITE);
-                    DrawText("RAMP", (int)btnRect.x + 8, (int)btnRect.y + 26, 13, (Color){ 255, 255, 200, 255 });
+                    DrawText("WALL", (int)btnRect.x + 8, (int)btnRect.y + 6, 16, WHITE);
+                    DrawText(g_wallColorNames[g_currentWallColor], (int)btnRect.x + 8, (int)btnRect.y + 24, 13, g_wallColors[g_currentWallColor]);
+                    DrawRectangle((int)btnRect.x + 6, (int)btnRect.y + (int)btnRect.height - 6, (int)btnRect.width - 12, 3, g_wallColors[g_currentWallColor]);
                     break;
                 case 3:
                     DrawText("BUMP", (int)btnRect.x + 8, (int)btnRect.y + 6, 17, WHITE);
@@ -1041,8 +1084,9 @@ static void DrawGame(void) {
                     DrawText("LAUNCH", (int)btnRect.x + 8, (int)btnRect.y + 26, 13, (Color){ 255, 255, 200, 255 });
                     break;
                 case 2:
-                    DrawText("DRAW", (int)btnRect.x + 8, (int)btnRect.y + 6, 17, WHITE);
-                    DrawText("RAMP", (int)btnRect.x + 8, (int)btnRect.y + 26, 13, (Color){ 255, 255, 200, 255 });
+                    DrawText("WALL", (int)btnRect.x + 8, (int)btnRect.y + 6, 16, WHITE);
+                    DrawText(g_wallColorNames[g_currentWallColor], (int)btnRect.x + 8, (int)btnRect.y + 24, 13, g_wallColors[g_currentWallColor]);
+                    DrawRectangle((int)btnRect.x + 6, (int)btnRect.y + (int)btnRect.height - 6, (int)btnRect.width - 12, 3, g_wallColors[g_currentWallColor]);
                     break;
                 case 3:
                     DrawText("ROUND", (int)btnRect.x + 8, (int)btnRect.y + 6, 16, WHITE);
