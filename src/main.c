@@ -154,9 +154,9 @@ static void PlaySoundDebounced(Sound sound, SoundType type) {
     }
 }
 
-// Button Debounce & Hold Latch
+// Button & Tool Cooldown Timers (Time-based, no deadlocks)
 static float g_buttonCooldown = 0.0f;
-static bool g_buttonWasHeld = false;
+static float g_actionCooldown = 0.0f;
 
 // --- Helper Functions ---
 static float FloatRand(float min, float max) {
@@ -432,10 +432,14 @@ static void UpdatePhysics(float dt) {
         }
     }
 
-    // Update Button Debounce Cooldown
+    // Update Button & Tool Debounce Cooldowns
     if (g_buttonCooldown > 0.0f) {
         g_buttonCooldown -= dt;
         if (g_buttonCooldown < 0.0f) g_buttonCooldown = 0.0f;
+    }
+    if (g_actionCooldown > 0.0f) {
+        g_actionCooldown -= dt;
+        if (g_actionCooldown < 0.0f) g_actionCooldown = 0.0f;
     }
 
     // Determine gravity vector
@@ -678,17 +682,8 @@ static void UpdatePhysics(float dt) {
 static void HandleTouchInput(void) {
     Vector2 inputPos = { -1, -1 };
     bool isDown = false;
-    bool isPressed = false;
-    bool isReleased = false;
 
-    // 1. Check Mouse / DRM Pointer Position
-    Vector2 mousePos = GetMousePosition();
-    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-        inputPos = mousePos;
-        isDown = true;
-    }
-
-    // 2. Check Touchscreen Points
+    // 1. Check Touchscreen Points
     int touchCount = GetTouchPointCount();
     if (touchCount > 0) {
         Vector2 tp = GetTouchPosition(0);
@@ -698,52 +693,34 @@ static void HandleTouchInput(void) {
         }
     }
 
-    // Fallback: If mouse button just pressed
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        inputPos = mousePos;
-        isDown = true;
-        isPressed = true;
-    }
-
-    // 3. Reliable Hardware Edge Detection (Works on ALL touchscreens and mice)
-    static bool s_wasDownLast = false;
-    if (isDown && !s_wasDownLast) {
-        isPressed = true;
-    }
-    if (!isDown && s_wasDownLast) {
-        isReleased = true;
-    }
-    s_wasDownLast = isDown;
-
-    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
-        isReleased = true;
-    }
-
-    if (isReleased) {
-        g_buttonWasHeld = false;
-        g_hasActiveTouch = false;
+    // 2. Check Mouse / DRM Pointer Fallback
+    if (!isDown) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            inputPos = GetMousePosition();
+            isDown = true;
+        }
     }
 
     if (isDown) {
         g_activeInputPos = inputPos;
         g_hasActiveTouch = true;
-    } else if (!isReleased) {
+    } else {
+        g_hasActiveTouch = false;
         g_isDrawing = false;
         g_lastDrawPos = (Vector2){ -1, -1 };
         return;
     }
 
-    // Check Top Bar Toolbar Buttons (Y < 60) with Debounce & Latch
-    if (inputPos.y >= 0 && inputPos.y <= 60 && (isPressed || isDown)) {
-        if (g_buttonCooldown <= 0.0f && !g_buttonWasHeld) {
-            g_buttonCooldown = 0.28f; // 280ms debounce delay
-            g_buttonWasHeld = true;
+    // 3. Handle Top Bar Buttons (Y <= 60) with Time Cooldown (No Deadlocks)
+    if (inputPos.y <= 60) {
+        if (g_buttonCooldown <= 0.0f) {
+            g_buttonCooldown = 0.35f; // 350ms debounce
             PlaySoundDebounced(g_sounds.click, SND_CLICK);
 
             float btnWidth = (float)SCREEN_W / 7.0f;
             int btnIdx = (int)(inputPos.x / btnWidth);
 
-            // Button 0 is ALWAYS the Mode Switch!
+            // Button 0 is Mode Switch
             if (btnIdx == 0) {
                 if (g_gameMode == GAME_MODE_FREE_SPACE) {
                     g_gameMode = GAME_MODE_PINBALL;
@@ -759,74 +736,50 @@ static void HandleTouchInput(void) {
             }
 
             if (g_gameMode == GAME_MODE_FREE_SPACE) {
-                // Free Space Mode Tools:
-                // [0: MODE] [1: BALL] [2: DRAW] [3: BUMP] [4: VORTEX] [5: GRAV] [6: CLEAR]
                 switch (btnIdx) {
                     case 1:
                         if (g_tool == TOOL_SPAWN_BALL) {
-                            g_currentBallType = (g_currentBallType + 1) % 4; // Rubber, Bowling, Bubble, Neon
+                            g_currentBallType = (g_currentBallType + 1) % 4;
                         } else {
                             g_tool = TOOL_SPAWN_BALL;
                         }
                         break;
-                    case 2:
-                        g_tool = TOOL_DRAW_RAMP;
-                        break;
-                    case 3:
-                        g_tool = TOOL_PLACE_BUMPER;
-                        break;
-                    case 4:
-                        g_tool = TOOL_PLACE_VORTEX;
-                        break;
+                    case 2: g_tool = TOOL_DRAW_RAMP; break;
+                    case 3: g_tool = TOOL_PLACE_BUMPER; break;
+                    case 4: g_tool = TOOL_PLACE_VORTEX; break;
                     case 5:
                         g_gravityMode = (g_gravityMode + 1) % GRAV_COUNT;
                         PlaySoundDebounced(g_sounds.portal, SND_PORTAL);
                         break;
-                    case 6:
-                        ClearCanvas();
-                        break;
-                    default:
-                        break;
+                    case 6: ClearCanvas(); break;
+                    default: break;
                 }
             } else {
-                // Pinball Mode Tools:
-                // [0: MODE] [1: LAUNCH] [2: RAMP] [3: ROUND] [4: TRIANGLE] [5: POP] [6: RESET]
-                // (No gravity change, no vortex!)
+                // Pinball Mode Tools
                 switch (btnIdx) {
-                    case 1: // Launch Shiny Pinball
+                    case 1:
                         g_tool = TOOL_SPAWN_BALL;
                         g_currentBallType = BALL_PINBALL;
-                        // Plunge ball from right lane or center
                         SpawnBall((Vector2){ 912, 530 }, (Vector2){ 0, FloatRand(-720.0f, -840.0f) }, BALL_PINBALL);
                         break;
-                    case 2: // Draw Ramp
-                        g_tool = TOOL_DRAW_RAMP;
-                        break;
-                    case 3: // Round Bumper
-                        g_tool = TOOL_PLACE_BUMPER;
-                        break;
-                    case 4: // Triangle Slingshot Bouncer
-                        g_tool = TOOL_PLACE_TRIANGLE;
-                        break;
-                    case 5: // Pop Ball
-                        g_tool = TOOL_POP_BALL;
-                        break;
-                    case 6: // Reset Table
-                        SetupPinballTable();
-                        break;
-                    default:
-                        break;
+                    case 2: g_tool = TOOL_DRAW_RAMP; break;
+                    case 3: g_tool = TOOL_PLACE_BUMPER; break;
+                    case 4: g_tool = TOOL_PLACE_TRIANGLE; break;
+                    case 5: g_tool = TOOL_POP_BALL; break;
+                    case 6: SetupPinballTable(); break;
+                    default: break;
                 }
             }
         }
         return;
     }
 
-    // Handle In-Game Canvas Interactions (Y > 60)
+    // 4. Handle Canvas Actions (Y > 60)
     if (inputPos.y > 64) {
         switch (g_tool) {
             case TOOL_SPAWN_BALL:
-                if (isPressed) {
+                if (g_actionCooldown <= 0.0f) {
+                    g_actionCooldown = 0.22f;
                     Vector2 vel = { FloatRand(-60.0f, 60.0f), FloatRand(-120.0f, 20.0f) };
                     if (g_gameMode == GAME_MODE_PINBALL) {
                         vel.y = FloatRand(-300.0f, -500.0f);
@@ -838,50 +791,46 @@ static void HandleTouchInput(void) {
                 break;
 
             case TOOL_DRAW_RAMP:
-                if (isDown) {
-                    if (g_lastDrawPos.x > 0 && g_lastDrawPos.y > 0) {
-                        float dist = Vector2Distance(g_lastDrawPos, inputPos);
-                        if (dist > 14.0f) {
-                            AddLineSegment(g_lastDrawPos, inputPos);
-                            g_lastDrawPos = inputPos;
-                        }
-                    } else {
+                if (g_lastDrawPos.x > 0 && g_lastDrawPos.y > 0) {
+                    float dist = Vector2Distance(g_lastDrawPos, inputPos);
+                    if (dist > 14.0f) {
+                        AddLineSegment(g_lastDrawPos, inputPos);
                         g_lastDrawPos = inputPos;
                     }
-                }
-                if (isReleased) {
-                    g_lastDrawPos = (Vector2){ -1, -1 };
+                } else {
+                    g_lastDrawPos = inputPos;
                 }
                 break;
 
             case TOOL_PLACE_BUMPER:
-                if (isPressed) {
+                if (g_actionCooldown <= 0.0f) {
+                    g_actionCooldown = 0.25f;
                     PlaceBumper(inputPos);
                 }
                 break;
 
             case TOOL_PLACE_TRIANGLE:
-                if (isPressed) {
+                if (g_actionCooldown <= 0.0f) {
+                    g_actionCooldown = 0.25f;
                     PlaceTriangleAtPoint(inputPos);
                 }
                 break;
 
             case TOOL_PLACE_VORTEX:
-                if (isPressed && g_gameMode == GAME_MODE_FREE_SPACE) {
+                if (g_actionCooldown <= 0.0f && g_gameMode == GAME_MODE_FREE_SPACE) {
+                    g_actionCooldown = 0.25f;
                     PlaceVortex(inputPos);
                 }
                 break;
 
             case TOOL_POP_BALL:
-                if (isDown) {
-                    for (int i = 0; i < MAX_BALLS; i++) {
-                        if (!g_balls[i].active) continue;
-                        if (Vector2Distance(inputPos, g_balls[i].pos) <= g_balls[i].radius + 15.0f) {
-                            BurstConfetti(g_balls[i].pos, 25);
-                            PlaySoundDebounced(g_sounds.pop, SND_POP);
-                            g_balls[i].active = false;
-                            break;
-                        }
+                for (int i = 0; i < MAX_BALLS; i++) {
+                    if (!g_balls[i].active) continue;
+                    if (Vector2Distance(inputPos, g_balls[i].pos) <= g_balls[i].radius + 20.0f) {
+                        BurstConfetti(g_balls[i].pos, 25);
+                        PlaySoundDebounced(g_sounds.pop, SND_POP);
+                        g_balls[i].active = false;
+                        break;
                     }
                 }
                 break;
