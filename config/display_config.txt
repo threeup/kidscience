@@ -1,0 +1,18 @@
+# ==============================================================================
+# 10.1" 1024x600 HDMI Capacitive Display Configuration Reference
+# File location: /boot/firmware/config.txt (Bookworm) or /boot/config.txt (Bullseye/Buster)
+# ==============================================================================
+
+# Most Waveshare / SunFounder / Elecrow 10.1" screens auto-negotiate 1024x600 via EDID.
+# If your screen displays black bars, distorted scaling, or says "no signal",
+# append the following lines to your config.txt:
+
+hdmi_force_hotplug=1
+max_usb_current=1
+hdmi_group=2
+hdmi_mode=87
+hdmi_cvt=1024 600 60 6 0 0 0
+hdmi_drive=1
+
+# Ensure full KMS driver is active for hardware GLES2 acceleration on Pi 3:
+dtoverlay=vc4-kms-v3d

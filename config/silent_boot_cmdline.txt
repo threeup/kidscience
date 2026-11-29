@@ -1,0 +1,16 @@
+# ==============================================================================
+# Silent & Fast Kiosk Boot Options
+# File location: /boot/firmware/cmdline.txt (Bookworm) or /boot/cmdline.txt (Bullseye)
+# ==============================================================================
+# In Linux, cmdline.txt must remain a SINGLE continuous line with space-separated flags.
+#
+# Add these flags to the existing line to eliminate text scrolling, cursor blinking,
+# and console sleep:
+#
+#   quiet vt.global_cursor_default=0 consoleblank=0 logo.nologo loglevel=3 splash
+#
+# Explanation:
+#   vt.global_cursor_default=0 : Hides the blinking white underscore cursor on screen
+#   consoleblank=0             : Prevents HDMI screen from turning black / sleeping
+#   logo.nologo                : Hides the 4 Raspberry Pi logos at top-left
+#   quiet loglevel=3           : Hides verbose kernel boot text
