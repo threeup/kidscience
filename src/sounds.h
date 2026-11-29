@@ -141,7 +141,7 @@ static Sound GenerateWhooshPortalSound(void) {
 
 static void InitGameSounds(void) {
     InitAudioDevice();
-    SetMasterVolume(0.85f);
+    SetMasterVolume(1.0f);
 
     g_sounds.bounce = GenerateSineSound(320.0f, 0.10f, 15.0f, 0.6f);
     g_sounds.thud   = GenerateSineSound(80.0f,  0.22f, 10.0f, 0.8f);

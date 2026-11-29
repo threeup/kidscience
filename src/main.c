@@ -148,10 +148,7 @@ static const float g_soundMinIntervals[SND_TYPE_COUNT] = {
 };
 
 static void PlaySoundDebounced(Sound sound, SoundType type) {
-    if (g_soundCooldowns[type] <= 0.0f) {
-        PlaySound(sound);
-        g_soundCooldowns[type] = g_soundMinIntervals[type];
-    }
+    PlaySound(sound);
 }
 
 // Button & Tool Cooldown Timers (Time-based, no deadlocks)
